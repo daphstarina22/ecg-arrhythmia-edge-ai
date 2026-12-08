@@ -6,6 +6,8 @@ MODELS_DIR = ROOT_DIR / "models"
 M1_PATH = MODELS_DIR / "shockable_classifier_candidate.onnx"
 M2_PATH = MODELS_DIR / "arrhythmia_multiclass_4class_candidate.onnx"
 M3_PATH = MODELS_DIR / "vf_vt_subtype_classifier_candidate.onnx"
+PVC_PATH = MODELS_DIR / "pvc_beat_lr.npz"
+AFIB_PATH = MODELS_DIR / "afib_5s_lr.npz"
 
 # ---------------------------------------------------------------- acquisition
 # ADS1292R register config is UNCHANGED from the validated firmware/driver:
@@ -48,3 +50,5 @@ MAINS_RATIO_WARN = 4.0       # warn only (the notch handles mains); tune on your
 # ---------------------------------------------------------------- decision
 P_SHOCKABLE_THRESHOLD = 0.50     # unchanged from previous deployment
 P_VF_THRESHOLD = 0.50            # unchanged from previous deployment
+P_PVC_BEAT_THRESHOLD = 0.90      # tuned strictly on MIT-BIH validation records
+P_AFIB_THRESHOLD = 0.56          # frozen constrained threshold from AFDB validation

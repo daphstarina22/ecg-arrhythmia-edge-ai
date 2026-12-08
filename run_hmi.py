@@ -5,6 +5,7 @@
 import argparse
 import sys
 import tkinter as tk
+import zipfile
 from tkinter import messagebox
 
 from ecg_edge.acquisition import AcquisitionError, create_adc
@@ -24,9 +25,11 @@ def main():
         from ecg_edge.hmi import ECGApp
         cascade = Cascade()
         adc = create_adc(mock=args.mock)
-    except (AcquisitionError, FileNotFoundError) as exc:
-        print(f"[STARTUP ERROR] {exc}", file=sys.stderr)
-        messagebox.showerror("ECG Edge AI - startup error", str(exc))
+    except (AcquisitionError, FileNotFoundError, ValueError, KeyError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
+        detail = f"{type(exc).__name__}: {exc}"
+        print(f"[STARTUP ERROR] {detail}", file=sys.stderr)
+        messagebox.showerror("ECG Edge AI - startup error", detail)
+        root.destroy()
         return 1
     ECGApp(root, adc, cascade, VoiceWorker(enabled=not args.no_voice))
     root.mainloop()

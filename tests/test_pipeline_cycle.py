@@ -12,6 +12,7 @@ from ecg_edge.pipeline import process_window, run_cycle
 
 @pytest.mark.parametrize("kind,expected", [
     ("TACHY", "TACHYCARDIA"), ("BRADY", "OTHER — NOT CLASSIFIED"),
+    ("PVC", "PVC DETECTED (NON-SHOCKABLE)"), ("AFIB", "POSSIBLE AFIB (NON-SHOCKABLE)"),
     ("VF", "VF/VT SHOCKABLE"), ("VT", "VF/VT SHOCKABLE"),
     ("FLAT", "NO RESULT — POOR SIGNAL"), ("LEADOFF", "NO RESULT — POOR SIGNAL")])
 def test_mock_rhythms_end_to_end(cascade, kind, expected):
@@ -31,9 +32,11 @@ def test_exactly_one_acquisition_and_one_inference_per_start(cascade):
 
 
 def test_m3_never_runs_in_policy_b(cascade):
-    before = cascade.calls["m3"]
+    before = dict(cascade.calls)
     run_cycle(MockADS1292R("VF", realtime=False), cascade)
-    assert cascade.calls["m3"] == before == 0
+    assert cascade.calls["m3"] == before["m3"] == 0
+    assert cascade.calls["pvc"] == before["pvc"]
+    assert cascade.calls["afib"] == before["afib"]
 
 
 def test_nothing_runs_between_cycles(cascade):

@@ -32,3 +32,11 @@ def test_onnx_label_equals_argmax_of_probabilities(cascade):
             lab, prob = sess.run(None, {"X": rng.normal(0, 1, (1, n)).astype(np.float32)})
             p = prob[0]
             assert int(lab[0]) == max(p, key=p.get)
+
+
+def test_tier3_npz_screener_contracts(cascade):
+    assert C.PVC_PATH.exists() and C.AFIB_PATH.exists()
+    assert len(cascade.screeners.pvc_model.cols) == 30
+    assert len(cascade.screeners.afib_model.cols) == 21
+    assert cascade.screeners.pvc_threshold == C.P_PVC_BEAT_THRESHOLD
+    assert cascade.screeners.afib_threshold == C.P_AFIB_THRESHOLD

@@ -12,6 +12,7 @@ from . import decision as D
 from . import preprocessing, quality
 from .acquisition import AcquisitionError, Cancelled, CaptureData, Progress, capture_window
 from .models import Cascade, ModelOutput
+from .screeners import AFibResult, PVCResult
 
 
 @dataclass
@@ -22,6 +23,8 @@ class CycleResult:
     m1: Optional[ModelOutput] = None
     m2: Optional[ModelOutput] = None
     m3: Optional[ModelOutput] = None
+    pvc: Optional[PVCResult] = None
+    afib: Optional[AFibResult] = None
     quality: Optional[quality.QualityReport] = None
     capture: Optional[CaptureData] = None
     latency_ms: float = 0.0
@@ -41,10 +44,12 @@ def process_window(raw_mv: np.ndarray, cascade: Cascade, capture: CaptureData | 
     q = quality.evaluate(raw_mv, filtered)             # + artifact check on conditioned signal
     if not q.ok:
         return CycleResult(D.poor_signal(f"{q.status}: {q.detail}"), filtered, quality=q, capture=capture)
-    m1, m2, m3, _ = cascade.classify(filtered)
-    dec = D.decide(m1, m2, m3)
+    m1, m2, m3, extra = cascade.classify(filtered)
+    pvc, afib = extra.get("pvc"), extra.get("afib")
+    dec = D.decide(m1, m2, m3, pvc=pvc, afib=afib)
     warns = list(q.warnings) + (capture.warnings if capture else [])
-    return CycleResult(dec, filtered, m1=m1, m2=m2, m3=m3, quality=q, capture=capture,
+    return CycleResult(dec, filtered, m1=m1, m2=m2, m3=m3, pvc=pvc, afib=afib,
+                       quality=q, capture=capture,
                        latency_ms=(time.perf_counter() - t0) * 1000, warnings=warns)
 
 

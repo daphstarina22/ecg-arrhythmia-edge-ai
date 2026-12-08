@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from .models import ModelOutput
+from .screeners import AFibResult, PVCResult
 
 DASH = "—"
 NON, SHK = "NON_SHOCKABLE", "SHOCKABLE"
@@ -84,7 +85,13 @@ class Decision:
     notes: List[str] = field(default_factory=list)
 
 
-def decide(m1: ModelOutput, m2: ModelOutput, m3: Optional[ModelOutput] = None) -> Decision:
+def decide(
+    m1: ModelOutput,
+    m2: ModelOutput,
+    m3: Optional[ModelOutput] = None,
+    pvc: Optional[PVCResult] = None,
+    afib: Optional[AFibResult] = None,
+) -> Decision:
     shock, rhythm = m1.label, m2.label
     row = TABLE.get((shock, rhythm))
     if row is None:
@@ -102,12 +109,59 @@ def decide(m1: ModelOutput, m2: ModelOutput, m3: Optional[ModelOutput] = None) -
     notes = []
     if status == "CONFLICT":
         notes.append(f"Shockability model says {shock}, rhythm model says {rhythm}")
+        return Decision(status, headline, severity, speech, _details(m1, m2), notes)
 
-    return Decision(status, headline, severity, speech, _details(m1, m2), notes)
+    # Tier 3 gated PVC / AFib refinement only for NON_SHOCKABLE + (NSR or TACHY)
+    if shock == NON and rhythm in ("NSR", "TACHY"):
+        if pvc is not None and pvc.frequent:
+            headline = "PVC DETECTED (NON-SHOCKABLE)"
+            severity = "WARNING"
+            speech = "Premature ventricular contractions detected. Non shockable."
+            notes.append(
+                f"PVC beat screener: {pvc.pvc_count}/{pvc.evaluated_beats} ectopic beats "
+                f"(max p={pvc.max_prob:.0%}); AFib suppressed to avoid bigeminy confounding."
+            )
+        elif afib is not None and afib.detected:
+            if pvc is not None and pvc.detected:
+                headline = "POSSIBLE AFIB + PVC (NON-SHOCKABLE)"
+                speech = "Possible atrial fibrillation with premature ventricular contraction. Non shockable."
+                notes.append(
+                    f"PVC beat screener: {pvc.pvc_count}/{pvc.evaluated_beats} beat(s) (max p={pvc.max_prob:.0%})."
+                )
+            else:
+                headline = "POSSIBLE AFIB (NON-SHOCKABLE)"
+                speech = "Possible atrial fibrillation detected. Non shockable."
+            severity = "WARNING"
+            notes.append(
+                f"5s AFib screener p={afib.probability:.0%} (thr {afib.threshold:.0%}; confirm on longer strip)."
+            )
+        elif pvc is not None and pvc.detected:
+            headline = "PVC DETECTED (NON-SHOCKABLE)"
+            severity = "WARNING"
+            speech = "Premature ventricular contraction detected. Non shockable."
+            notes.append(
+                f"PVC beat screener: {pvc.pvc_count}/{pvc.evaluated_beats} beat(s) (max p={pvc.max_prob:.0%})."
+            )
+
+    return Decision(status, headline, severity, speech, _details(m1, m2, pvc=pvc, afib=afib), notes)
 
 
-def _details(m1: ModelOutput, m2: ModelOutput, m3: Optional[ModelOutput] = None) -> str:
-    return f"M1 {m1.label} ({m1.confidence:.0%})  |  M2 {m2.label} ({m2.confidence:.0%})"
+def _details(
+    m1: ModelOutput,
+    m2: ModelOutput,
+    m3: Optional[ModelOutput] = None,
+    pvc: Optional[PVCResult] = None,
+    afib: Optional[AFibResult] = None,
+) -> str:
+    parts = [f"M1 {m1.label} ({m1.confidence:.0%})", f"M2 {m2.label} ({m2.confidence:.0%})"]
+    if pvc is not None and pvc.evaluated_beats > 0:
+        parts.append(f"PVC {pvc.pvc_count}/{pvc.evaluated_beats} (max {pvc.max_prob:.0%})")
+    if afib is not None:
+        if afib.suppressed_by:
+            parts.append(f"AFib gated ({afib.suppressed_by})")
+        else:
+            parts.append(f"AFib {afib.probability:.0%}")
+    return "  |  ".join(parts)
 
 
 def poor_signal(reason: str) -> Decision:

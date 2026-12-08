@@ -68,7 +68,7 @@ Under Policy B, Model 3 is removed from the runtime decision path.
 | BRADY_ASY | NON_SHOCKABLE | `OTHER — NOT CLASSIFIED` |
 | VENTRICULAR | NON_SHOCKABLE | `VENTRICULAR (NON-SHOCKABLE)` |
 
-Other outcomes: `NO RESULT — POOR SIGNAL` (quality gate) and `NO RESULT — ACQUISITION ERROR` (hardware/timing fault). See [`docs/CLASSIFICATION_LOGIC.md`](docs/CLASSIFICATION_LOGIC.md) for full details.
+Other outcomes: `NO RESULT — POOR SIGNAL` (quality gate) and `NO RESULT — ACQUISITION ERROR` (hardware/timing fault). When Tier 1 is `NON_SHOCKABLE` and Tier 2 is `NSR` or `TACHY`, gated **Tier 3** advisory screeners evaluate causal beat-level PVC (`PVC DETECTED (NON-SHOCKABLE)`) and 5-second AFib (`POSSIBLE AFIB (NON-SHOCKABLE)` — limited 39.24% single-window test sensitivity, not a confirmed diagnosis); Policy B outputs and `BRADY_ASY → OTHER — NOT CLASSIFIED` are never overridden. See [`docs/CLASSIFICATION_LOGIC.md`](docs/CLASSIFICATION_LOGIC.md) for full details.
 
 ## Hardware
 
@@ -155,15 +155,15 @@ training/           model training code and notebooks
 - **Rate correctness:** the ADS1292R runs at 500 SPS; models expect 360 Hz. Treating 500 SPS as 360 Hz made a true 72 bpm rhythm look like ≈52 bpm.
 - **Train/serve parity:** filter, peak detector and feature algorithms mirror training; Model 3’s trained Lempel-Ziv statistic (~8.4 ± 0.7) differs from the one the old runtime fed it (~1.25).
 - **No web server:** HMI and acquisition share one process; the old HTTP layer called routes that did not exist.
-- **AFib branch removed from runtime:** it needs 12 warm-up windows and a 2-window persistence filter, which a single 5 s capture can never satisfy. Code kept in `research/afib/`.
+- **Multi-window adaptive AFib branch kept separate (`research/afib/`):** the Config C tracker needs 12 warm-up windows and 2-window persistence; runtime Tier 3 (`ecg_edge/screeners.py`) instead runs gated causal PVC and single-window 5 s AFib screening (`POSSIBLE AFIB`, limited 39.24% single-window sensitivity) strictly downstream of Policy B.
 - Full cause-by-cause list: [`docs/CHANGES.md`](docs/CHANGES.md).
 
 ## Status & limitations
 **Verified (x86 sandbox, no Pi/ADS1292R):** the 46 tests above; HMI cycle under Xvfb; ADS1292R driver logic against fake SPI/GPIO.
 
 **Not yet verified — please read:**
-- Real-hardware behaviour: DRDY polling at 500 SPS under Python, SPI reads, electrode signal quality, Pi inference latency, audio output. Run `tools/check_acquisition.py` first.
-- **Model accuracy is not validated.** Only synthetic ECG was available during the rewrite; output probabilities were often near 0.5. Validate on real or simulator recordings before drawing conclusions.
+- Real-hardware behaviour: DRDY polling at 500 SPS under Python, SPI reads, electrode signal quality, Pi inference latency, audio output, and live Tier 3 PVC/AFib behaviour. Run `tools/check_acquisition.py` first.
+- **No clinical or Raspberry Pi hardware validation is established for the Tier 3 PVC/AFib implementation.** Single-window AFib achieved 39.24% global sensitivity on frozen held-out AFDB patients (`POSSIBLE AFIB` is advisory only, never a confirmed diagnosis). Validate on real or simulator recordings before drawing conclusions.
 - Quality-gate thresholds in `config.py` are initial values, not tuned on real electrodes.
 - Lead-off detection registers are not enabled (unchanged from the validated configuration); electrode problems are caught by the signal-quality gate only.
 - Filtering a single 5 s window approximates training (which filtered whole records).

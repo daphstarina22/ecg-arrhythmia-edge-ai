@@ -18,6 +18,7 @@ import onnxruntime as ort
 
 from . import config as C
 from .features import M1_FEATURES, M2_FEATURES, features_m1_m2
+from .screeners import AFibResult, PVCResult, Tier3Screeners
 
 M1_CLASSES = ("NON_SHOCKABLE", "SHOCKABLE")
 M2_CLASSES = ("NSR", "TACHY", "BRADY_ASY", "VENTRICULAR")
@@ -50,19 +51,32 @@ def _run(sess, feats: Dict[str, float], names, classes) -> ModelOutput:
 
 
 class Cascade:
-    """M1 + M2 run once per Start; Model 3 removed from runtime under Policy B."""
+    """M1 + M2 run once per Start; Model 3 removed; Tier 3 PVC/AFib gated downstream."""
 
     def __init__(self):
-        for p in (C.M1_PATH, C.M2_PATH):
+        for p in (C.M1_PATH, C.M2_PATH, C.PVC_PATH, C.AFIB_PATH):
             if not p.exists():
                 raise FileNotFoundError(f"model file missing: {p}")
         self.s1, self.s2 = _session(C.M1_PATH), _session(C.M2_PATH)
         self.s3 = None
-        self.calls = {"m1": 0, "m2": 0, "m3": 0}      # test hook
+        self.screeners = Tier3Screeners(
+            pvc_path=C.PVC_PATH,
+            afib_path=C.AFIB_PATH,
+            pvc_threshold=C.P_PVC_BEAT_THRESHOLD,
+            afib_threshold=C.P_AFIB_THRESHOLD,
+        )
+        self.calls = {"m1": 0, "m2": 0, "m3": 0, "pvc": 0, "afib": 0}      # test hook
 
     def classify(self, window360: np.ndarray):
         f12 = features_m1_m2(window360)
         m1 = _run(self.s1, f12, M1_FEATURES, M1_CLASSES); self.calls["m1"] += 1
         m2 = _run(self.s2, f12, M2_FEATURES, M2_CLASSES); self.calls["m2"] += 1
         m3: Optional[ModelOutput] = None
-        return m1, m2, m3, {"m1_m2": f12}
+        pvc: Optional[PVCResult] = None
+        afib: Optional[AFibResult] = None
+        if m1.label == "NON_SHOCKABLE" and m2.label in ("NSR", "TACHY"):
+            pvc, afib = self.screeners.screen(window360)
+            self.calls["pvc"] += 1
+            if afib.suppressed_by is None:
+                self.calls["afib"] += 1
+        return m1, m2, m3, {"m1_m2": f12, "pvc": pvc, "afib": afib}
