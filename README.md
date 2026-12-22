@@ -17,11 +17,11 @@ A Raspberry Pi 4 + ADS1292R system that runs a 3-model ONNX cascade on a single 
 - **One Start = one cycle.** Acquisition and inference run only after Start; nothing runs in the background. Another cycle starts only on the next Start.
 - **Exactly 5.000 s** captured (2500 samples @ 500 SPS), resampled to the 360 Hz / 1800-sample window the models were trained on.
 - **Training-matched preprocessing:** 0.5–40 Hz order-2 zero-phase band-pass (+ 50 Hz mains notch) and a 1:1 port of the training feature code (verified by tests against the original training functions).
-- **Two ONNX models in runtime cascade (Policy B):** Model 1 (Shockable screening) and Model 2 (4-class rhythm: NSR, TACHY, BRADY_ASY, VENTRICULAR). Model 3 is bypassed from the runtime decision path per updated clinical specification.
-- **Explicit decision table** – five valid outputs; any model disagreement is shown as `CONFLICT`, never silently resolved.
+- **Two ONNX models in runtime cascade (Policy B + 6-class XGBoost):** Model 1 (Shockable screening, 10 features) and Model 2 (`arrhythmia_xgboost_6class.onnx`, 69 features: `NSR`, `TACHY`, `BRADYCARDIA`, `AFIB`, `PVC`, `VENTRICULAR`). Asystole/flatline is handled at the Tier 0 quality gate, and Model 3 is bypassed from the runtime decision path. Zero `xgboost`/`scikit-learn` runtime dependency on the Raspberry Pi.
+- **Explicit decision table** – 12 combinations (`M1 × 6-class M2`); any model disagreement (`SHOCKABLE` + non-ventricular/non-tachy) is shown as `CONFLICT`, never silently resolved.
 - **Fail-loud acquisition:** chip-ID check, DRDY timeout, lost-sample detection, signal-quality gate, ADC always stopped (even on errors/cancel).
 - **Simulator mode** (`--mock`) for development without hardware, clearly bannered.
-- **46 automated tests** (decision table, label maps, feature parity, driver vs fake SPI/GPIO, pipeline, HMI under Xvfb).
+- **92 automated tests** (decision table, ONNX contracts, feature parity, driver vs fake SPI/GPIO, pipeline, Tier 3 causality/gating, HMI under Xvfb/Tk).
 
 ## How it works
 
@@ -53,22 +53,26 @@ State machine: `IDLE → ACQUIRING (≈5 s, cancellable) → PROCESSING → IDLE
 
 ## Classification logic
 
-Label maps (verified against the training code): **M1** `0 NON_SHOCKABLE · 1 SHOCKABLE` · **M2** `0 NSR · 1 TACHY · 2 BRADY_ASY · 3 VENTRICULAR`.
+Label maps: **M1** `0 NON_SHOCKABLE · 1 SHOCKABLE` · **M2 (6-class XGBoost ONNX)** `0 NSR · 1 TACHY · 2 BRADYCARDIA · 3 AFIB · 4 PVC · 5 VENTRICULAR`.
 
-Under Policy B, Model 3 is removed from the runtime decision path.
+Under Policy B, Model 3 is removed from the runtime decision path, and Tier 0 (`ecg_edge/quality.py`) handles flatline / lead-off rejection before model execution.
 
 | Rhythm (M2) | Shock (M1) | HMI shows |
 |---|---|---|
 | NSR | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` |
 | TACHY | SHOCKABLE | `VF/VT SHOCKABLE` |
-| BRADY_ASY | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` |
+| BRADYCARDIA | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` |
+| AFIB | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` |
+| PVC | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` |
 | VENTRICULAR | SHOCKABLE | `VF/VT SHOCKABLE` |
 | NSR | NON_SHOCKABLE | `NORMAL SINUS RHYTHM` |
 | TACHY | NON_SHOCKABLE | `TACHYCARDIA` |
-| BRADY_ASY | NON_SHOCKABLE | `OTHER — NOT CLASSIFIED` |
+| BRADYCARDIA | NON_SHOCKABLE | `BRADYCARDIA (NON-SHOCKABLE)` |
+| AFIB | NON_SHOCKABLE | `POSSIBLE AFIB (NON-SHOCKABLE)` |
+| PVC | NON_SHOCKABLE | `PVC DETECTED (NON-SHOCKABLE)` |
 | VENTRICULAR | NON_SHOCKABLE | `VENTRICULAR (NON-SHOCKABLE)` |
 
-Other outcomes: `NO RESULT — POOR SIGNAL` (quality gate) and `NO RESULT — ACQUISITION ERROR` (hardware/timing fault). When Tier 1 is `NON_SHOCKABLE` and Tier 2 is `NSR` or `TACHY`, gated **Tier 3** advisory screeners evaluate causal beat-level PVC (`PVC DETECTED (NON-SHOCKABLE)`) and 5-second AFib (`POSSIBLE AFIB (NON-SHOCKABLE)` — limited 39.24% single-window test sensitivity, not a confirmed diagnosis); Policy B outputs and `BRADY_ASY → OTHER — NOT CLASSIFIED` are never overridden. See [`docs/CLASSIFICATION_LOGIC.md`](docs/CLASSIFICATION_LOGIC.md) for full details.
+Other outcomes: `NO RESULT — POOR SIGNAL` (quality gate) and `NO RESULT — ACQUISITION ERROR` (hardware/timing fault). When Tier 1 is `NON_SHOCKABLE` and Tier 2 is `NSR` or `TACHY`, gated **Tier 3** advisory screeners provide secondary causal beat-level PVC and single-window AFib checks (`POSSIBLE AFIB` is advisory only, never a confirmed diagnosis). Legacy `BRADY_ASY` → `OTHER — NOT CLASSIFIED` remains supported in `decision.py`. See [`docs/CLASSIFICATION_LOGIC.md`](docs/CLASSIFICATION_LOGIC.md) for full details and the 5-fold patient-disjoint XGBoost OOF evaluation metrics (`Accuracy=82.52%`, `Balanced Accuracy=83.23%`, `Macro F1=82.38%`, `Macro ROC-AUC=0.9688` across 5,943 windows / 346 patients).
 
 ## Hardware
 

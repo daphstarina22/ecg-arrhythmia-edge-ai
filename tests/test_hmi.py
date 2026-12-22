@@ -93,6 +93,7 @@ def test_poor_signal_banner(win, cascade):
 @pytest.mark.parametrize(
     "kind,expected_banner,speech_substr",
     [
+        ("BRADY", "BRADYCARDIA (NON-SHOCKABLE)", "bradycardia"),
         ("PVC", "PVC DETECTED (NON-SHOCKABLE)", "premature ventricular"),
         ("AFIB", "POSSIBLE AFIB (NON-SHOCKABLE)", "atrial fibrillation"),
     ],

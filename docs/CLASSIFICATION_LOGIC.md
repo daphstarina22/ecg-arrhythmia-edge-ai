@@ -1,58 +1,55 @@
-# Classification logic (Policy B)
+# Classification logic (Policy B + 6-Class XGBoost Tier 2)
 
-Models (in `models/`) and verified label maps (from `training/final_models/common/data_loader.py` and `train_model2.py`):
+Models (in `models/`) and verified label maps:
 
-| Model | Output id → label |
-|---|---|
-| M1 shockable | 0 `NON_SHOCKABLE`, 1 `SHOCKABLE` |
-| M2 rhythm    | 0 `NSR`, 1 `TACHY`, 2 `BRADY_ASY`, 3 `VENTRICULAR` |
+| Model | File | Features | Output id → label |
+|---|---|---|---|
+| M1 shockable (Tier 1) | `shockable_classifier_candidate.onnx` | 10 (`M1_FEATURES`) | 0 `NON_SHOCKABLE`, 1 `SHOCKABLE` |
+| M2 6-class XGBoost (Tier 2) | `arrhythmia_xgboost_6class.onnx` | 69 (`XGB6_FEATURES`) | 0 `NSR`, 1 `TACHY`, 2 `BRADYCARDIA`, 3 `AFIB`, 4 `PVC`, 5 `VENTRICULAR` |
+| M2 legacy 4-class (reference) | `arrhythmia_multiclass_4class_candidate.onnx` | 12 (`M2_FEATURES`) | 0 `NSR`, 1 `TACHY`, 2 `BRADY_ASY`, 3 `VENTRICULAR` |
 
-Model 1 and Model 2 run exactly once per Start. Model 3 is removed from the runtime decision path.
+Model 1 and Model 2 run exactly once per Start strictly via ONNX Runtime (`onnxruntime`, zero `xgboost`/`scikit-learn` dependency on Raspberry Pi). Model 3 (`vf_vt_subtype_classifier_candidate.onnx`) is removed from the runtime decision path, and Tier 0 (`ecg_edge/quality.py`) handles flatline / lead-off / rail / artifact rejection before classification.
 
 ## HMI output (`ecg_edge/decision.py`)
 
-Exhaustive M1 $\times$ M2 truth table (8 combinations):
+Exhaustive M1 $\times$ M2 (6-class XGBoost) truth table (12 combinations):
 
 | Rhythm (M2) | Shock (M1) | HMI banner shows | Speech / Voice prompt |
 |---|---|---|---|
 | NSR | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` | "Model disagreement. No classification. Re-check electrodes and repeat." |
 | TACHY | SHOCKABLE | `VF/VT SHOCKABLE` | "Shockable rhythm detected. VF or VT." |
-| BRADY_ASY | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` | "Model disagreement. No classification. Re-check electrodes and repeat." |
+| BRADYCARDIA | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` | "Model disagreement. No classification. Re-check electrodes and repeat." |
+| AFIB | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` | "Model disagreement. No classification. Re-check electrodes and repeat." |
+| PVC | SHOCKABLE | `CONFLICT — NOT CLASSIFIED` | "Model disagreement. No classification. Re-check electrodes and repeat." |
 | VENTRICULAR | SHOCKABLE | `VF/VT SHOCKABLE` | "Shockable rhythm detected. VF or VT." |
 | NSR | NON_SHOCKABLE | `NORMAL SINUS RHYTHM` | "Normal sinus rhythm. Non shockable." |
 | TACHY | NON_SHOCKABLE | `TACHYCARDIA` | "Tachycardia. Non shockable." |
-| BRADY_ASY | NON_SHOCKABLE | `OTHER — NOT CLASSIFIED` | "Other rhythm. Not classified." |
+| BRADYCARDIA | NON_SHOCKABLE | `BRADYCARDIA (NON-SHOCKABLE)` | "Bradycardia detected. Non shockable." |
+| AFIB | NON_SHOCKABLE | `POSSIBLE AFIB (NON-SHOCKABLE)` | "Possible atrial fibrillation detected. Non shockable." |
+| PVC | NON_SHOCKABLE | `PVC DETECTED (NON-SHOCKABLE)` | "Premature ventricular contractions detected. Non shockable." |
 | VENTRICULAR | NON_SHOCKABLE | `VENTRICULAR (NON-SHOCKABLE)` | "Ventricular rhythm, non shockable." |
 
-Signal rejected by the quality gate → `NO RESULT — POOR SIGNAL`. Hardware/timing fault → `NO RESULT — ACQUISITION ERROR`.
+Legacy 4-class `BRADY_ASY` labels remain mapped in `TABLE` for backward compatibility (`NON_SHOCKABLE + BRADY_ASY` → `OTHER — NOT CLASSIFIED`; `SHOCKABLE + BRADY_ASY` → `CONFLICT — NOT CLASSIFIED`). Signal rejected by the Tier 0 quality gate → `NO RESULT — POOR SIGNAL`. Hardware/timing fault → `NO RESULT — ACQUISITION ERROR`.
 
 ## Policy notes
 
 1. **Combined VF/VT Output**: Defibrillator emergency response relies on shockability triage (`VF/VT SHOCKABLE`) rather than unreliable surface-subtyping between coarse VF and rapid VT.
 2. **Model 3 Removal**: Model 3 (VF vs VT) is not loaded or executed at runtime.
-3. **Bradycardia Handling**: `BRADY_ASY` is excluded from standalone diagnostic display and mapped safely to `OTHER — NOT CLASSIFIED`.
-4. **Deterministic Contradiction**: Any discordant prediction between shockability and baseline non-ventricular rhythms (`SHOCKABLE` with `NSR` or `BRADY_ASY`) yields `CONFLICT — NOT CLASSIFIED`.
+3. **Asystole vs Bradycardia Separation**: True flatline / disconnected leads are rejected at Tier 0 (`NO RESULT — POOR SIGNAL`) and never inferred as asystole solely from flatline; dedicated `BRADYCARDIA` is separated cleanly as one of the 6 XGBoost classes.
+4. **Deterministic Contradiction**: Any discordant prediction between `M1=SHOCKABLE` and non-ventricular / non-rapid rhythms (`NSR`, `BRADYCARDIA`, `AFIB`, `PVC`, `BRADY_ASY`) yields `CONFLICT — NOT CLASSIFIED`.
 
-## Tier Architecture & Protected Policy B Core
+## 6-Class XGBoost Validation Summary
 
-- **Tier 1 (Shockability Classification — M1):** Binary ONNX classifier (`NON_SHOCKABLE` / `SHOCKABLE`).
-- **Tier 2 (Four-Class Rhythm Classification — M2):** Four-class ONNX classifier (`NSR` / `TACHY` / `BRADY_ASY` / `VENTRICULAR`).
-- **Original Policy B Protection:** `VF/VT SHOCKABLE`, `VENTRICULAR (NON-SHOCKABLE)`, `BRADY_ASY` → `OTHER — NOT CLASSIFIED`, `CONFLICT — NOT CLASSIFIED`, and `NO RESULT — POOR SIGNAL` are protected outputs and are never overridden by Tier 3.
-- **Bradycardia Handling:** `BRADY_ASY` remains excluded from standalone diagnostic display and mapped safely to `OTHER — NOT CLASSIFIED`.
+Trained via `training/research/train_xgboost_6class.py` on **5,943** rate-verified, per-window conditioned 5-second ECG windows across **346 independent patients** (Challenge 2015, VFDB, CUDB, MIT-BIH Arrhythmia, MIT-BIH Atrial Fibrillation Database) using 5-fold patient-disjoint `StratifiedGroupKFold` and **69** polarity-invariant, rate-normalized features:
+
+- **OOF Accuracy:** 82.52% (`0.8253 ± 0.0242`) · **Balanced Accuracy:** 83.23% (`0.8319 ± 0.0189`) · **Macro F1:** 82.38% (`0.8244 ± 0.0210`) · **Weighted F1:** 82.35% · **Macro ROC-AUC:** 0.9688 · **Macro PR-AUC:** 0.8818
+- **Per-Class OOF F1:** `BRADYCARDIA` 0.9277 (`sup=588`), `NSR` 0.9027 (`sup=1651`), `VENTRICULAR` 0.8169 (`sup=976`), `TACHY` 0.7872 (`sup=675`), `PVC` 0.7839 (`sup=711`), `AFIB` 0.7247 (`sup=1342`).
 
 ## Tier 3 Gated Causal PVC & 5-Second AFib Screening (`ecg_edge/screeners.py`)
 
-Tier 3 executes **only** when **Tier 1 (M1) = `NON_SHOCKABLE`** and **Tier 2 (M2) ∈ {`NSR`, `TACHY`}**:
+When **Tier 1 (M1) = `NON_SHOCKABLE`** and **Tier 2 (M2) ∈ {`NSR`, `TACHY`}**, Tier 3 runs as a secondary causal beat-level PVC and single-window AFib safety net (`models/pvc_beat_lr.npz`, `models/afib_5s_lr.npz`). Protected outputs (`VF/VT SHOCKABLE`, `VENTRICULAR (NON-SHOCKABLE)`, `BRADYCARDIA (NON-SHOCKABLE)`, `POSSIBLE AFIB (NON-SHOCKABLE)`, `PVC DETECTED (NON-SHOCKABLE)`, `OTHER — NOT CLASSIFIED`, `CONFLICT — NOT CLASSIFIED`, and `NO RESULT — POOR SIGNAL`) are never overridden by Tier 3.
 
-1. **Causal Beat-Level PVC Screener (`models/pvc_beat_lr.npz`)**: Evaluates each detected QRS beat using 30 causal morphological and `pre_rr` features (`threshold = 0.90`, `INITIAL_RR_SEC = 0.833`, `RECENT_RR_LIMIT = 8`, zero future-beat `post_rr` lookahead).
-   - If frequent PVCs are detected ($\ge 2$ beats or $\ge 30\%$ of beats), output **`PVC DETECTED (NON-SHOCKABLE)`** and **suppress AFib screening** (`FREQUENT_PVC`, preventing ventricular bigeminy from triggering false AFib alarms).
-   - If an isolated PVC is detected without AFib, output **`PVC DETECTED (NON-SHOCKABLE)`**.
-2. **5-Second AFib Screener (`models/afib_5s_lr.npz`)**: Requires at least 3 valid R-peaks (`MIN_AFIB_BEATS = 3`; otherwise suppressed as `INSUFFICIENT_BEATS`) and evaluates 21 short-window RR-dispersion, spectral f-band (`3–9 Hz`), and complexity features (`threshold = 0.56`).
-   - If positive with no PVCs, output **`POSSIBLE AFIB (NON-SHOCKABLE)`**.
-   - If positive alongside 1 isolated PVC, output **`POSSIBLE AFIB + PVC (NON-SHOCKABLE)`**.
+### Clinical & Hardware Limitations
 
-### Tier 3 Clinical & Hardware Limitations
-
-- **Advisory Only — Not a Confirmed Diagnosis:** `POSSIBLE AFIB (NON-SHOCKABLE)` is a single-window screening indication and **must not** be interpreted as a confirmed clinical diagnosis of atrial fibrillation.
-- **Limited Single-Window AFib Sensitivity:** In the frozen held-out AFDB 5-second evaluation (`afib_5s_test_metrics.json`), single-window global sensitivity was **39.24%** (specificity **78.13%**, **157.45 FP/hr**). Longer multi-window strips are required to confirm suspected AFib.
-- **No Clinical or Hardware Validation Yet:** No prospective clinical validation and no physical Raspberry Pi 4B + ADS1292R hardware validation have been established for the Tier 3 PVC/AFib implementation.
+- **Advisory Only — Not a Confirmed Diagnosis:** `POSSIBLE AFIB (NON-SHOCKABLE)` is a single-window 5-second prediction and **must not** be interpreted as a confirmed clinical diagnosis of atrial fibrillation.
+- **No Clinical or Hardware Validation Yet:** Prospective clinical validation and physical Raspberry Pi 4B + ADS1292R runtime benchmarking for `arrhythmia_xgboost_6class.onnx` and Tier 3 screeners have not been completed.

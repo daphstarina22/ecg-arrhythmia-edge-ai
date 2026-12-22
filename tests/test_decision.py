@@ -1,17 +1,32 @@
-"""Full truth table of the HMI decision logic (Policy B)."""
+"""Full truth table of the HMI decision logic (Policy B + 6-class XGBoost Tier 2)."""
 import itertools
 
 import pytest
 
 from ecg_edge.decision import DASH, decide
-from ecg_edge.models import ModelOutput
+from ecg_edge.models import M2_CLASSES, M2_LEGACY_CLASSES, ModelOutput
 from ecg_edge.screeners import AFibResult, PVCResult
 
 
 def mo(label, c=0.9): return ModelOutput(label, c, {label: c})
 
 
-EXPECTED_TABLE = {
+EXPECTED_XGB6_TABLE = {
+    ("SHOCKABLE", "NSR"): ("CONFLICT", f"CONFLICT {DASH} NOT CLASSIFIED"),
+    ("SHOCKABLE", "TACHY"): ("CLASSIFIED", "VF/VT SHOCKABLE"),
+    ("SHOCKABLE", "BRADYCARDIA"): ("CONFLICT", f"CONFLICT {DASH} NOT CLASSIFIED"),
+    ("SHOCKABLE", "AFIB"): ("CONFLICT", f"CONFLICT {DASH} NOT CLASSIFIED"),
+    ("SHOCKABLE", "PVC"): ("CONFLICT", f"CONFLICT {DASH} NOT CLASSIFIED"),
+    ("SHOCKABLE", "VENTRICULAR"): ("CLASSIFIED", "VF/VT SHOCKABLE"),
+    ("NON_SHOCKABLE", "NSR"): ("CLASSIFIED", "NORMAL SINUS RHYTHM"),
+    ("NON_SHOCKABLE", "TACHY"): ("CLASSIFIED", "TACHYCARDIA"),
+    ("NON_SHOCKABLE", "BRADYCARDIA"): ("CLASSIFIED", "BRADYCARDIA (NON-SHOCKABLE)"),
+    ("NON_SHOCKABLE", "AFIB"): ("CLASSIFIED", "POSSIBLE AFIB (NON-SHOCKABLE)"),
+    ("NON_SHOCKABLE", "PVC"): ("CLASSIFIED", "PVC DETECTED (NON-SHOCKABLE)"),
+    ("NON_SHOCKABLE", "VENTRICULAR"): ("CLASSIFIED", "VENTRICULAR (NON-SHOCKABLE)"),
+}
+
+EXPECTED_LEGACY_TABLE = {
     ("SHOCKABLE", "NSR"): ("CONFLICT", f"CONFLICT {DASH} NOT CLASSIFIED"),
     ("SHOCKABLE", "TACHY"): ("CLASSIFIED", "VF/VT SHOCKABLE"),
     ("SHOCKABLE", "BRADY_ASY"): ("CONFLICT", f"CONFLICT {DASH} NOT CLASSIFIED"),
@@ -23,24 +38,46 @@ EXPECTED_TABLE = {
 }
 
 
-@pytest.mark.parametrize("shock,rhythm", list(EXPECTED_TABLE))
-def test_exhaustive_eight_rows(shock, rhythm):
-    expected_status, expected_headline = EXPECTED_TABLE[(shock, rhythm)]
+@pytest.mark.parametrize("shock,rhythm", list(EXPECTED_XGB6_TABLE))
+def test_exhaustive_twelve_xgb6_rows(shock, rhythm):
+    expected_status, expected_headline = EXPECTED_XGB6_TABLE[(shock, rhythm)]
+    d = decide(mo(shock), mo(rhythm))
+    assert d.status == expected_status
+    assert d.headline == expected_headline
+
+
+@pytest.mark.parametrize("shock,rhythm", list(EXPECTED_LEGACY_TABLE))
+def test_exhaustive_eight_legacy_rows(shock, rhythm):
+    expected_status, expected_headline = EXPECTED_LEGACY_TABLE[(shock, rhythm)]
     d = decide(mo(shock), mo(rhythm))
     assert d.status == expected_status
     assert d.headline == expected_headline
 
 
 def test_exhaustive_combinations_count():
-    assert len(EXPECTED_TABLE) == 8
-    combinations = list(itertools.product(["NON_SHOCKABLE", "SHOCKABLE"],
-                                          ["NSR", "TACHY", "BRADY_ASY", "VENTRICULAR"]))
-    assert len(combinations) == 8
-    for shock, rhythm in combinations:
-        assert (shock, rhythm) in EXPECTED_TABLE
+    assert len(EXPECTED_XGB6_TABLE) == 12
+    combos_6 = list(itertools.product(["NON_SHOCKABLE", "SHOCKABLE"], list(M2_CLASSES)))
+    assert len(combos_6) == 12
+    for combo in combos_6:
+        assert combo in EXPECTED_XGB6_TABLE
+
+    assert len(EXPECTED_LEGACY_TABLE) == 8
+    combos_4 = list(itertools.product(["NON_SHOCKABLE", "SHOCKABLE"], list(M2_LEGACY_CLASSES)))
+    assert len(combos_4) == 8
+    for combo in combos_4:
+        assert combo in EXPECTED_LEGACY_TABLE
 
 
-@pytest.mark.parametrize("shock,rhythm", [("SHOCKABLE", "NSR"), ("SHOCKABLE", "BRADY_ASY")])
+@pytest.mark.parametrize(
+    "shock,rhythm",
+    [
+        ("SHOCKABLE", "NSR"),
+        ("SHOCKABLE", "BRADYCARDIA"),
+        ("SHOCKABLE", "AFIB"),
+        ("SHOCKABLE", "PVC"),
+        ("SHOCKABLE", "BRADY_ASY"),
+    ],
+)
 def test_conflict_notes_and_voice(shock, rhythm):
     d = decide(mo(shock), mo(rhythm))
     assert d.status == "CONFLICT"
@@ -85,7 +122,10 @@ def test_tier3_pvc_and_afib_gating():
     d5 = decide(mo("NON_SHOCKABLE"), mo("NSR"), pvc=pvc_none, afib=afib_neg)
     assert d5.headline == "NORMAL SINUS RHYTHM" and d5.severity == "NORMAL"
 
-    # Shockable, Ventricular, and Bradycardia NEVER overridden by Tier 3
+    # Shockable, Ventricular, Bradycardia, AFib, and PVC NEVER overridden by Tier 3
     assert decide(mo("SHOCKABLE"), mo("TACHY"), pvc=pvc_freq, afib=afib_pos).headline == "VF/VT SHOCKABLE"
     assert decide(mo("NON_SHOCKABLE"), mo("VENTRICULAR"), pvc=pvc_freq, afib=afib_pos).headline == "VENTRICULAR (NON-SHOCKABLE)"
+    assert decide(mo("NON_SHOCKABLE"), mo("BRADYCARDIA"), pvc=pvc_freq, afib=afib_pos).headline == "BRADYCARDIA (NON-SHOCKABLE)"
+    assert decide(mo("NON_SHOCKABLE"), mo("AFIB"), pvc=pvc_freq, afib=afib_neg).headline == "POSSIBLE AFIB (NON-SHOCKABLE)"
+    assert decide(mo("NON_SHOCKABLE"), mo("PVC"), pvc=pvc_none, afib=afib_pos).headline == "PVC DETECTED (NON-SHOCKABLE)"
     assert decide(mo("NON_SHOCKABLE"), mo("BRADY_ASY"), pvc=pvc_freq, afib=afib_pos).headline == f"OTHER {DASH} NOT CLASSIFIED"

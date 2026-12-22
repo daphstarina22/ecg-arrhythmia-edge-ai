@@ -1,0 +1,276 @@
+{
+  "classes": [
+    "NSR",
+    "TACHY",
+    "BRADYCARDIA",
+    "AFIB",
+    "PVC",
+    "VENTRICULAR"
+  ],
+  "feature_count": 69,
+  "features": [
+    "calibrated_ptp",
+    "calibrated_std",
+    "zero_crossings",
+    "dominant_freq",
+    "spectral_entropy",
+    "spectral_peak_purity",
+    "hjorth_mobility",
+    "hjorth_complexity",
+    "lz_complexity",
+    "peak_count",
+    "mean_rr",
+    "rr_cv",
+    "n_beats",
+    "hr_mean_bpm",
+    "hr_std_bpm",
+    "afib_rr_cv",
+    "rr_rmssd",
+    "rr_mad",
+    "rr_pnn50",
+    "rr_sample_dispersion",
+    "rr_turning_point_ratio",
+    "alternating_sign_index",
+    "f_band_power_ratio",
+    "f_band_flatness",
+    "f_band_peak_purity",
+    "p_band_power_ratio",
+    "qrs_power_ratio",
+    "beat_eval_count",
+    "beat_qrs_width_max_ms",
+    "beat_qrs_width_mean_ms",
+    "beat_qrs_width_std_ms",
+    "beat_prematurity_min",
+    "beat_comp_pause_max",
+    "beat_ptp_ratio_max_min",
+    "beat_morph_dist_max",
+    "beat_morph_dist_std",
+    "beat_neg_peak_frac",
+    "beat_skew_abs_max",
+    "beat_kurt_min",
+    "abs_n_beats",
+    "abs_hr_median_bpm",
+    "abs_hr_mean_bpm",
+    "abs_hr_iqr_bpm",
+    "abs_rr_cv",
+    "abs_rr_iqr_rel",
+    "abs_nrmssd",
+    "abs_pnn50",
+    "abs_diff_med_rel",
+    "abs_sd1_norm",
+    "abs_sd2_norm",
+    "abs_sd_ratio",
+    "abs_tpr",
+    "abs_rr_lag1_autocorr",
+    "abs_rr_sign_alt_frac",
+    "abs_rr_max_min_ratio",
+    "abs_min_rr_ms",
+    "abs_max_rr_ms",
+    "abs_p_wave_ratio_med",
+    "abs_p_wave_ratio_std",
+    "beat_template_corr_min",
+    "beat_template_corr_med",
+    "beat_template_corr_std",
+    "beat_corr_gap",
+    "beat_corr_below_075_frac",
+    "abs_qrs_width_med_ms",
+    "lf_1_4_power_ratio",
+    "qrs_5_20_power_ratio",
+    "crest_factor",
+    "win_kurtosis"
+  ],
+  "total_windows": 5943,
+  "unique_patients": 346,
+  "dataset_sources": {
+    "mitdb": 2302,
+    "afdb": 1608,
+    "vfdb": 1088,
+    "c2015": 680,
+    "cudb": 265
+  },
+  "oof_metrics": {
+    "accuracy": 0.8252,
+    "balanced_accuracy": 0.8323,
+    "macro_precision": 0.8189,
+    "macro_recall": 0.8323,
+    "macro_f1": 0.8238,
+    "weighted_precision": 0.8248,
+    "weighted_recall": 0.8252,
+    "weighted_f1": 0.8235,
+    "macro_roc_auc": 0.9688,
+    "macro_pr_auc": 0.8818,
+    "log_loss": 0.5192,
+    "brier_score": 0.044,
+    "fold_mean_std": {
+      "accuracy": [
+        0.8253,
+        0.0242
+      ],
+      "balanced_accuracy": [
+        0.8319,
+        0.0189
+      ],
+      "macro_f1": [
+        0.8244,
+        0.021
+      ],
+      "weighted_f1": [
+        0.8242,
+        0.0247
+      ]
+    },
+    "folds": [
+      {
+        "fold": 0,
+        "val_windows": 1187,
+        "val_patients": 67,
+        "accuracy": 0.802,
+        "balanced_accuracy": 0.8204,
+        "macro_f1": 0.8049,
+        "weighted_f1": 0.7964
+      },
+      {
+        "fold": 1,
+        "val_windows": 1175,
+        "val_patients": 66,
+        "accuracy": 0.8596,
+        "balanced_accuracy": 0.8562,
+        "macro_f1": 0.8505,
+        "weighted_f1": 0.8586
+      },
+      {
+        "fold": 2,
+        "val_windows": 1180,
+        "val_patients": 70,
+        "accuracy": 0.8254,
+        "balanced_accuracy": 0.8349,
+        "macro_f1": 0.8367,
+        "weighted_f1": 0.8267
+      },
+      {
+        "fold": 3,
+        "val_windows": 1203,
+        "val_patients": 71,
+        "accuracy": 0.803,
+        "balanced_accuracy": 0.8071,
+        "macro_f1": 0.8014,
+        "weighted_f1": 0.805
+      },
+      {
+        "fold": 4,
+        "val_windows": 1198,
+        "val_patients": 72,
+        "accuracy": 0.8364,
+        "balanced_accuracy": 0.8409,
+        "macro_f1": 0.8285,
+        "weighted_f1": 0.8345
+      }
+    ],
+    "confusion_matrix": [
+      [
+        1498,
+        1,
+        15,
+        90,
+        13,
+        34
+      ],
+      [
+        0,
+        577,
+        0,
+        38,
+        8,
+        52
+      ],
+      [
+        11,
+        0,
+        571,
+        5,
+        1,
+        0
+      ],
+      [
+        90,
+        136,
+        42,
+        920,
+        68,
+        86
+      ],
+      [
+        13,
+        32,
+        12,
+        104,
+        535,
+        15
+      ],
+      [
+        56,
+        45,
+        3,
+        40,
+        29,
+        803
+      ]
+    ],
+    "per_class": {
+      "NSR": {
+        "support": 1651,
+        "precision": 0.8981,
+        "recall": 0.9073,
+        "f1": 0.9027,
+        "roc_auc": 0.9862,
+        "pr_auc": 0.9576
+      },
+      "TACHY": {
+        "support": 675,
+        "precision": 0.7295,
+        "recall": 0.8548,
+        "f1": 0.7872,
+        "roc_auc": 0.977,
+        "pr_auc": 0.8025
+      },
+      "BRADYCARDIA": {
+        "support": 588,
+        "precision": 0.888,
+        "recall": 0.9711,
+        "f1": 0.9277,
+        "roc_auc": 0.9971,
+        "pr_auc": 0.9707
+      },
+      "AFIB": {
+        "support": 1342,
+        "precision": 0.7686,
+        "recall": 0.6855,
+        "f1": 0.7247,
+        "roc_auc": 0.9155,
+        "pr_auc": 0.8117
+      },
+      "PVC": {
+        "support": 711,
+        "precision": 0.818,
+        "recall": 0.7525,
+        "f1": 0.7839,
+        "roc_auc": 0.9802,
+        "pr_auc": 0.854
+      },
+      "VENTRICULAR": {
+        "support": 976,
+        "precision": 0.8111,
+        "recall": 0.8227,
+        "f1": 0.8169,
+        "roc_auc": 0.9568,
+        "pr_auc": 0.8945
+      }
+    }
+  },
+  "onnx_export": {
+    "path": "models\\arrhythmia_xgboost_6class.onnx",
+    "size_bytes": 2369270,
+    "ort_max_diff_vs_xgb": 5.960464477539062e-07,
+    "argmax_match": true
+  }
+}

@@ -5,6 +5,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = ROOT_DIR / "models"
 M1_PATH = MODELS_DIR / "shockable_classifier_candidate.onnx"
 M2_PATH = MODELS_DIR / "arrhythmia_multiclass_4class_candidate.onnx"
+M2_XGB6_PATH = MODELS_DIR / "arrhythmia_xgboost_6class.onnx"
 M3_PATH = MODELS_DIR / "vf_vt_subtype_classifier_candidate.onnx"
 PVC_PATH = MODELS_DIR / "pvc_beat_lr.npz"
 AFIB_PATH = MODELS_DIR / "afib_5s_lr.npz"

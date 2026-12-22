@@ -1,16 +1,22 @@
-"""Final HMI decision under Policy B. Table-driven, no hidden overrides.
+"""Final HMI decision under Policy B + 6-class XGBoost Tier 2.
 
-Exhaustive M1 (shockability) x M2 (rhythm) truth table (8 combinations):
+Exhaustive M1 (shockability) x M2 (6-class XGBoost rhythm) truth table (12 combinations):
     SHOCKABLE     + NSR         -> "CONFLICT — NOT CLASSIFIED"
     SHOCKABLE     + TACHY       -> "VF/VT SHOCKABLE"
-    SHOCKABLE     + BRADY_ASY   -> "CONFLICT — NOT CLASSIFIED"
+    SHOCKABLE     + BRADYCARDIA -> "CONFLICT — NOT CLASSIFIED"
+    SHOCKABLE     + AFIB        -> "CONFLICT — NOT CLASSIFIED"
+    SHOCKABLE     + PVC         -> "CONFLICT — NOT CLASSIFIED"
     SHOCKABLE     + VENTRICULAR -> "VF/VT SHOCKABLE"
     NON_SHOCKABLE + NSR         -> "NORMAL SINUS RHYTHM"
     NON_SHOCKABLE + TACHY       -> "TACHYCARDIA"
-    NON_SHOCKABLE + BRADY_ASY   -> "OTHER — NOT CLASSIFIED"
+    NON_SHOCKABLE + BRADYCARDIA -> "BRADYCARDIA (NON-SHOCKABLE)"
+    NON_SHOCKABLE + AFIB        -> "POSSIBLE AFIB (NON-SHOCKABLE)"
+    NON_SHOCKABLE + PVC         -> "PVC DETECTED (NON-SHOCKABLE)"
     NON_SHOCKABLE + VENTRICULAR -> "VENTRICULAR (NON-SHOCKABLE)"
 
-Model 3 is removed from the runtime decision path.
+Legacy 4-class BRADY_ASY mappings remain supported for backward compatibility
+("BRADY_ASY" + NON_SHOCKABLE -> "OTHER — NOT CLASSIFIED"). Model 3 is removed
+from the runtime decision path, and Tier 0 handles flatline / poor signal.
 """
 from __future__ import annotations
 
@@ -36,6 +42,24 @@ TABLE = {
         "CRITICAL",
         "Shockable rhythm detected. VF or VT.",
     ),
+    (SHK, "BRADYCARDIA"): (
+        "CONFLICT",
+        f"CONFLICT {DASH} NOT CLASSIFIED",
+        "WARNING",
+        "Model disagreement. No classification. Re-check electrodes and repeat.",
+    ),
+    (SHK, "AFIB"): (
+        "CONFLICT",
+        f"CONFLICT {DASH} NOT CLASSIFIED",
+        "WARNING",
+        "Model disagreement. No classification. Re-check electrodes and repeat.",
+    ),
+    (SHK, "PVC"): (
+        "CONFLICT",
+        f"CONFLICT {DASH} NOT CLASSIFIED",
+        "WARNING",
+        "Model disagreement. No classification. Re-check electrodes and repeat.",
+    ),
     (SHK, "BRADY_ASY"): (
         "CONFLICT",
         f"CONFLICT {DASH} NOT CLASSIFIED",
@@ -59,6 +83,24 @@ TABLE = {
         "TACHYCARDIA",
         "WARNING",
         "Tachycardia. Non shockable.",
+    ),
+    (NON, "BRADYCARDIA"): (
+        "CLASSIFIED",
+        "BRADYCARDIA (NON-SHOCKABLE)",
+        "WARNING",
+        "Bradycardia detected. Non shockable.",
+    ),
+    (NON, "AFIB"): (
+        "CLASSIFIED",
+        "POSSIBLE AFIB (NON-SHOCKABLE)",
+        "WARNING",
+        "Possible atrial fibrillation detected. Non shockable.",
+    ),
+    (NON, "PVC"): (
+        "CLASSIFIED",
+        "PVC DETECTED (NON-SHOCKABLE)",
+        "WARNING",
+        "Premature ventricular contractions detected. Non shockable.",
     ),
     (NON, "BRADY_ASY"): (
         "CLASSIFIED",
@@ -110,6 +152,11 @@ def decide(
     if status == "CONFLICT":
         notes.append(f"Shockability model says {shock}, rhythm model says {rhythm}")
         return Decision(status, headline, severity, speech, _details(m1, m2), notes)
+
+    if shock == NON and rhythm == "AFIB":
+        notes.append("6-class XGBoost 5s AFib prediction (confirm on longer strip; not a confirmed clinical diagnosis).")
+    elif shock == NON and rhythm == "BRADYCARDIA":
+        notes.append("Bradycardia predicted by 6-class XGBoost; Tier 0 signal quality checks flatline/lead-off.")
 
     # Tier 3 gated PVC / AFib refinement only for NON_SHOCKABLE + (NSR or TACHY)
     if shock == NON and rhythm in ("NSR", "TACHY"):

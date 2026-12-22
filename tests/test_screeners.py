@@ -223,6 +223,9 @@ def test_afib_runtime_features_match_training():
 
 @pytest.mark.parametrize("rhythm_label,expected_headline", [
     ("VENTRICULAR", "VENTRICULAR (NON-SHOCKABLE)"),
+    ("BRADYCARDIA", "BRADYCARDIA (NON-SHOCKABLE)"),
+    ("AFIB", "POSSIBLE AFIB (NON-SHOCKABLE)"),
+    ("PVC", "PVC DETECTED (NON-SHOCKABLE)"),
     ("BRADY_ASY", "OTHER — NOT CLASSIFIED"),
 ])
 def test_non_shockable_ventricular_and_brady_bypass_tier3(monkeypatch, cascade, rhythm_label, expected_headline):

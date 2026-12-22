@@ -11,7 +11,7 @@ from ecg_edge.pipeline import process_window, run_cycle
 
 
 @pytest.mark.parametrize("kind,expected", [
-    ("TACHY", "TACHYCARDIA"), ("BRADY", "OTHER — NOT CLASSIFIED"),
+    ("TACHY", "TACHYCARDIA"), ("BRADY", "BRADYCARDIA (NON-SHOCKABLE)"),
     ("PVC", "PVC DETECTED (NON-SHOCKABLE)"), ("AFIB", "POSSIBLE AFIB (NON-SHOCKABLE)"),
     ("VF", "VF/VT SHOCKABLE"), ("VT", "VF/VT SHOCKABLE"),
     ("FLAT", "NO RESULT — POOR SIGNAL"), ("LEADOFF", "NO RESULT — POOR SIGNAL")])
